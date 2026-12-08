@@ -56,7 +56,7 @@ npm run check:grade               # grade 메시지와 동적 채점 점검. 결
 | `editor/protocol.ts` | 메시지 규약 (타입, 오류 코드, payload 검증, 요청 제한 시간) |
 | `editor/bridge.ts` | 에디터 쪽 메시지 처리 |
 | `editor/studio.jsx` | 에디터 진입점. 테마 고정, 번들되지 않은 확장 차단 |
-| `editor/save-status.jsx`, `editor/save-store.ts` | 메뉴 바 오른쪽 위의 저장 표시. 사이트가 최신 작품을 저장했으면 "저장 완료", 저장 중이면 "저장 중…", 저장하지 않은 변경이 있으면(`projectChanged`) "아직 저장하지 않은 내용이 있어요", 실패하면 "저장에 실패했어요"와 함께 "바로 저장하기" 버튼. GUI는 최소 1024px로 그려져 좁은 iframe에서는 메뉴 바 끝이 잘리므로 화면 오른쪽 위에 고정한다 |
+| `editor/save-status.jsx`, `editor/save-store.ts` | 메뉴 바 오른쪽 위의 저장 표시. 사이트가 최신 작품을 저장했으면 "저장 완료", 저장 중이면 "저장 중…", 저장하지 않은 변경이 있으면(`projectChanged`) "저장이 필요해요", 실패하면 "저장에 실패했어요"와 함께 "바로 저장하기" 버튼. GUI는 최소 1024px로 그려져 좁은 iframe에서는 메뉴 바 끝이 잘리므로 화면 오른쪽 위에 고정한다 |
 | `editor/file-menu.jsx`, `editor/project-file.ts` | 메뉴 바의 "파일" 메뉴. 학생 컴퓨터의 작품 파일 열기("컴퓨터에서 불러오기", 에디터에 끌어다 놓기)와 sb3로 내려받기("컴퓨터에 저장하기"). edit 모드에서만, 불러온 작품은 바뀐 상태가 되어 사이트가 저장한다 |
 | `editor/index.ejs` | 에디터 HTML |
 | `editor/grading-runtime.ts` | 동적 채점용 실행 환경 (보이지 않는 두 번째 VM과 렌더러) |

@@ -3,9 +3,9 @@ import {connect} from 'react-redux';
 import {getSaveState, subscribeSaveState, requestSave} from './save-store';
 
 const LABELS = {
-    ko: {saved: '저장 완료', saving: '저장 중…', failed: '저장에 실패했어요', changed: '아직 저장하지 않은 내용이 있어요',
+    ko: {saved: '저장 완료', saving: '저장 중…', failed: '저장에 실패했어요', changed: '저장이 필요해요',
         save: '바로 저장하기'},
-    en: {saved: 'Saved', saving: 'Saving…', failed: "Couldn't save", changed: 'You have unsaved changes', save: 'Save now'}
+    en: {saved: 'Saved', saving: 'Saving…', failed: "Couldn't save", changed: 'Needs saving', save: 'Save now'}
 };
 
 const textStyle = {color: '#fff', fontSize: '12px'};

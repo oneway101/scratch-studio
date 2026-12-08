@@ -248,7 +248,7 @@ await attempt('10 저장 표시: 저장 완료 / 설명과 바로 저장하기 /
     await request('setMode', {mode: 'edit'});
     const is = (r, status, button) => r.status === status && r.button === button;
     assert(is(clean, '저장 완료', null), `clean: ${JSON.stringify(clean)}`);
-    assert(is(changed, '아직 저장하지 않은 내용이 있어요', '바로 저장하기'), `changed: ${JSON.stringify(changed)}`);
+    assert(is(changed, '저장이 필요해요', '바로 저장하기'), `changed: ${JSON.stringify(changed)}`);
     assert(is(saving, '저장 중…', null), `saving: ${JSON.stringify(saving)}`);
     assert(is(failed, '저장에 실패했어요', '바로 저장하기'), `failed: ${JSON.stringify(failed)}`);
     assert(is(saved, '저장 완료', null), `saved: ${JSON.stringify(saved)}`);
@@ -539,7 +539,7 @@ await attempt('21 컴퓨터에 저장하기: 파일 메뉴로 sb3 다운로드, 
         assert(fromSite.name === '내 작품.sb3' && fromSite.hasScript, `from site: ${JSON.stringify(fromSite)}`);
         assert(!changed && events.length === 0 && status === '저장 완료', `site state: ${changed} ${events} ${status}`);
         assert(fromFile.name === '우리 게임.sb3' && fromFile.hasScript, `from file: ${JSON.stringify(fromFile)}`);
-        assert(afterOpen.button === 1 && afterOpen.status === '아직 저장하지 않은 내용이 있어요', `after open: ${JSON.stringify(afterOpen)}`);
+        assert(afterOpen.button === 1 && afterOpen.status === '저장이 필요해요', `after open: ${JSON.stringify(afterOpen)}`);
         return {fromSite, fromFile, siteEvents: events, saveStatus: status, afterOpen};
     } finally {
         page.off('dialog', onDialog);

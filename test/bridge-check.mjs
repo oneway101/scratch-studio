@@ -216,11 +216,10 @@ await attempt('09 setMode: 편집 / 실행 전용 / 블록 보기 전환, 작품
     return {edit, player, view, scriptsKept: kept};
 });
 
-await attempt('10 저장 표시: 저장됨과 저장하기 중 하나만, saveRequested / setSaveStatus, edit 모드에서만', async () => {
+await attempt('10 저장 표시: 저장 완료 / 설명과 바로 저장하기 / 저장 중 / 실패와 바로 저장하기, edit 모드에서만', async () => {
     const read = () => editor.evaluate(() => ({
         status: (document.querySelector('[data-studio=save-status]') || {}).textContent || null,
-        button: document.querySelectorAll('[data-studio=save-button]').length,
-        retry: document.querySelectorAll('[data-studio=save-retry]').length
+        button: (document.querySelector('[data-studio=save-button]') || {}).textContent || null
     }));
     const setChanged = changed => editor.evaluate(c => window.ReduxStore.dispatch(
         {type: 'scratch-gui/project-changed/SET_PROJECT_CHANGED', changed: c}), changed);
@@ -237,7 +236,7 @@ await attempt('10 저장 표시: 저장됨과 저장하기 중 하나만, saveRe
     await request('setSaveStatus', {status: 'failed'});
     const failed = await read();
     await clearEvents();
-    await editor.click('[data-studio=save-retry]');
+    await editor.click('[data-studio=save-button]');
     await page.waitForFunction(() => window.host.events.some(e => e.type === 'saveRequested'), null, {timeout: 5000});
     // The site saved what it exported: the changed state clears and "Saved" comes back.
     await page.evaluate(() => window.host.request('exportProject'));
@@ -247,12 +246,12 @@ await attempt('10 저장 표시: 저장됨과 저장하기 중 하나만, saveRe
     await request('setMode', {mode: 'view'});
     const inView = await requestError('setSaveStatus', {status: 'saving'});
     await request('setMode', {mode: 'edit'});
-    const only = (r, status, button, retry) => r.status === status && r.button === button && r.retry === retry;
-    assert(only(clean, '저장됨', 0, 0), `clean: ${JSON.stringify(clean)}`);
-    assert(only(changed, null, 1, 0), `changed: ${JSON.stringify(changed)}`);
-    assert(only(saving, '저장 중', 0, 0), `saving: ${JSON.stringify(saving)}`);
-    assert(only(failed, '저장 실패', 0, 1), `failed: ${JSON.stringify(failed)}`);
-    assert(only(saved, '저장됨', 0, 0), `saved: ${JSON.stringify(saved)}`);
+    const is = (r, status, button) => r.status === status && r.button === button;
+    assert(is(clean, '저장 완료', null), `clean: ${JSON.stringify(clean)}`);
+    assert(is(changed, '아직 저장하지 않은 내용이 있어요', '바로 저장하기'), `changed: ${JSON.stringify(changed)}`);
+    assert(is(saving, '저장 중…', null), `saving: ${JSON.stringify(saving)}`);
+    assert(is(failed, '저장에 실패했어요', '바로 저장하기'), `failed: ${JSON.stringify(failed)}`);
+    assert(is(saved, '저장 완료', null), `saved: ${JSON.stringify(saved)}`);
     assert(/^wrong_mode/.test(inView), inView);
     return {clean, changed, saving, failed, saved, setSaveStatusInView: inView};
 });
@@ -268,7 +267,7 @@ await attempt('10b 좁은 iframe(900px)에서도 저장 표시가 화면 안에 
         await editor.evaluate(() => window.ReduxStore.dispatch(
             {type: 'scratch-gui/project-changed/SET_PROJECT_CHANGED', changed: true}));
         const box = await editor.evaluate(() => {
-            const r = document.querySelector('[data-studio=save-button]').getBoundingClientRect();
+            const r = document.querySelector('[data-studio=save]').getBoundingClientRect();
             return {left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), inner: innerWidth};
         });
         await page.screenshot({path: path.join(out, 'save-narrow.png')});
@@ -533,14 +532,14 @@ await attempt('21 컴퓨터에 저장하기: 파일 메뉴로 sb3 다운로드, 
         await page.waitForTimeout(1500);
         const afterOpen = await editor.evaluate(() => ({
             button: document.querySelectorAll('[data-studio=save-button]').length,
-            status: document.querySelectorAll('[data-studio=save-status]').length
+            status: (document.querySelector('[data-studio=save-status]') || {}).textContent
         }));
         const fromFile = await save();
 
         assert(fromSite.name === '내 작품.sb3' && fromSite.hasScript, `from site: ${JSON.stringify(fromSite)}`);
-        assert(!changed && events.length === 0 && status === '저장됨', `site state: ${changed} ${events} ${status}`);
+        assert(!changed && events.length === 0 && status === '저장 완료', `site state: ${changed} ${events} ${status}`);
         assert(fromFile.name === '우리 게임.sb3' && fromFile.hasScript, `from file: ${JSON.stringify(fromFile)}`);
-        assert(afterOpen.button === 1 && afterOpen.status === 0, `after open: ${JSON.stringify(afterOpen)}`);
+        assert(afterOpen.button === 1 && afterOpen.status === '아직 저장하지 않은 내용이 있어요', `after open: ${JSON.stringify(afterOpen)}`);
         return {fromSite, fromFile, siteEvents: events, saveStatus: status, afterOpen};
     } finally {
         page.off('dialog', onDialog);

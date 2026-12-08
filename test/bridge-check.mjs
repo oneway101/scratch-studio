@@ -886,7 +886,7 @@ await attempt('29 저장 응답은 그 내보내기에만 적용: 저장 중 채
     };
     const status = () => editor.evaluate(() => document.querySelector('[data-studio=save-status]').textContent);
     const state = async () => ({changed: await projectChangedState(), events: (await eventsOf('projectChanged')).length,
-        status: await status(), retry: await editor.evaluate(() => document.querySelectorAll('[data-studio=save-retry]').length)});
+        status: await status(), saveButton: await editor.evaluate(() => document.querySelectorAll('[data-studio=save-button]').length)});
     const gradeSave = () => page.evaluate(() => window.host.request('grade', {checks: []})
         .then(r => ({result: r.result, exportId: r.exportId})));
     return withFileDialogs(async pick => {
@@ -1002,26 +1002,26 @@ await attempt('29 저장 응답은 그 내보내기에만 적용: 저장 중 채
 
         assert(graded.result === 'pass' && graded.exportId > a, `graded: ${JSON.stringify(graded)}`);
         assert(afterA.changed === true && afterA.events === 1, `after A saved: ${JSON.stringify(afterA)}`);
-        assert(afterGraded.changed === false && afterGraded.status === '저장됨', `after graded saved: ${JSON.stringify(afterGraded)}`);
-        assert(lateOlder.changed === false && lateOlder.events === 0 && lateOlder.status === '저장됨',
+        assert(afterGraded.changed === false && afterGraded.status === '저장 완료', `after graded saved: ${JSON.stringify(afterGraded)}`);
+        assert(lateOlder.changed === false && lateOlder.events === 0 && lateOlder.status === '저장 완료',
             `late older saved: ${JSON.stringify(lateOlder)}`);
-        assert(earlyOlder.changed === true && earlyOlder.events === 0 && earlyOlder.status === '저장 중',
+        assert(earlyOlder.changed === true && earlyOlder.events === 0 && earlyOlder.status === '저장 중…',
             `early older saved: ${JSON.stringify(earlyOlder)}`);
-        assert(newerSaved.changed === false && newerSaved.status === '저장됨', `newer saved: ${JSON.stringify(newerSaved)}`);
-        assert(s2 > s1 && lateFailure.changed === false && lateFailure.status === '저장됨' && lateFailure.retry === 0,
+        assert(newerSaved.changed === false && newerSaved.status === '저장 완료', `newer saved: ${JSON.stringify(newerSaved)}`);
+        assert(s2 > s1 && lateFailure.changed === false && lateFailure.status === '저장 완료' && lateFailure.saveButton === 0,
             `late failure, same project: ${JSON.stringify(lateFailure)}`);
-        assert(earlyFailure.changed === true && earlyFailure.status === '저장 중' && earlyFailure.retry === 0,
+        assert(earlyFailure.changed === true && earlyFailure.status === '저장 중…' && earlyFailure.saveButton === 0,
             `early failure, same project: ${JSON.stringify(earlyFailure)}`);
-        assert(sameSaved.changed === false && sameSaved.status === '저장됨', `same project saved: ${JSON.stringify(sameSaved)}`);
-        assert(/^invalid_payload/.test(neverReturned) && afterRefused.changed === true && afterRefused.status === '저장 중',
+        assert(sameSaved.changed === false && sameSaved.status === '저장 완료', `same project saved: ${JSON.stringify(sameSaved)}`);
+        assert(/^invalid_payload/.test(neverReturned) && afterRefused.changed === true && afterRefused.status === '저장 중…',
             `never returned: ${neverReturned} ${JSON.stringify(afterRefused)}`);
-        assert(afterG.changed === false && afterG.status === '저장됨', `saved after a refused exportId: ${JSON.stringify(afterG)}`);
+        assert(afterG.changed === false && afterG.status === '저장 완료', `saved after a refused exportId: ${JSON.stringify(afterG)}`);
         // slowGraded === h + 1 shows the id was already taken while held, so only the unsent check refused it.
         assert(/^invalid_payload/.test(whileGrading) && afterWhileGrading.changed === true && !afterWhileGrading.gradeDone,
             `while grading: ${JSON.stringify({whileGrading, afterWhileGrading})}`);
         assert(newer === h + 2 && hostKept.exportId === newer && hostKept.keptNewer,
             `host kept after a late grade reply: ${JSON.stringify({h, newer, hostKept})}`);
-        assert(slowGraded === h + 1 && afterSlowGraded.changed === false && afterSlowGraded.status === '저장됨',
+        assert(slowGraded === h + 1 && afterSlowGraded.changed === false && afterSlowGraded.status === '저장 완료',
             `after slow grade: ${JSON.stringify({h, slowGraded, afterSlowGraded})}`);
         return {exportIds: {a, graded: graded.exportId, b1, b2, c1, c2, s1, s2, t1, t2, g, h, slowGraded}, afterA,
             afterGraded, lateOlder, earlyOlder, newerSaved, lateFailure, earlyFailure, sameSaved, neverReturned,

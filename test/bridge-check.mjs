@@ -225,12 +225,18 @@ await attempt('09 setMode: 편집 / 실행 전용 / 블록 보기 전환, 작품
     return {edit, player, view, scriptsKept: kept};
 });
 
-await attempt('10 저장 버튼: saveRequested / setSaveStatus, edit 모드에서만', async () => {
+await attempt('10 저장 표시: 저장 완료 / 설명과 바로 저장하기 / 저장 중 / 실패와 바로 저장하기, edit 모드에서만', async () => {
     const read = () => editor.evaluate(() => ({
-        text: document.querySelector('[data-studio=save-status]').textContent,
-        disabled: document.querySelector('[data-studio=save-button]').disabled,
-        retry: document.querySelectorAll('[data-studio=save-retry]').length
+        status: (document.querySelector('[data-studio=save-status]') || {}).textContent || null,
+        button: (document.querySelector('[data-studio=save-button]') || {}).textContent || null
     }));
+    const setChanged = changed => editor.evaluate(c => window.ReduxStore.dispatch(
+        {type: 'scratch-gui/project-changed/SET_PROJECT_CHANGED', changed: c}), changed);
+    await markSaved();
+    await setChanged(false);
+    const clean = await read();
+    await setChanged(true);
+    const changed = await read();
     await clearEvents();
     await editor.click('[data-studio=save-button]');
     await page.waitForFunction(() => window.host.events.some(e => e.type === 'saveRequested'), null, {timeout: 5000});
@@ -240,17 +246,51 @@ await attempt('10 저장 버튼: saveRequested / setSaveStatus, edit 모드에�
     await setSaveStatus('failed', exportId);
     const failed = await read();
     await clearEvents();
-    await editor.click('[data-studio=save-retry]');
+    await editor.click('[data-studio=save-button]');
     await page.waitForFunction(() => window.host.events.some(e => e.type === 'saveRequested'), null, {timeout: 5000});
+    // The site saved what it exported: the changed state clears and "Saved" comes back.
     await markSaved();
     const saved = await read();
     await page.screenshot({path: path.join(out, 'mode-edit.png')});
     await request('setMode', {mode: 'view'});
     const inView = await requestError('setSaveStatus', {status: 'saving', exportId});
     await request('setMode', {mode: 'edit'});
-    assert(saving.disabled && failed.retry === 1 && saved.retry === 0 && !saved.disabled, 'save ui state wrong');
+    const is = (r, status, button) => r.status === status && r.button === button;
+    assert(is(clean, '저장 완료', null), `clean: ${JSON.stringify(clean)}`);
+    assert(is(changed, '저장이 필요해요', '바로 저장하기'), `changed: ${JSON.stringify(changed)}`);
+    assert(is(saving, '저장 중…', null), `saving: ${JSON.stringify(saving)}`);
+    assert(is(failed, '저장에 실패했어요', '바로 저장하기'), `failed: ${JSON.stringify(failed)}`);
+    assert(is(saved, '저장 완료', null), `saved: ${JSON.stringify(saved)}`);
     assert(/^wrong_mode/.test(inView), inView);
-    return {saving, failed, saved, setSaveStatusInView: inView};
+    return {clean, changed, saving, failed, saved, setSaveStatusInView: inView};
+});
+
+await attempt('10b 좁은 iframe(900px)에서도 저장 표시가 화면 안에 보임', async () => {
+    await page.evaluate(() => {
+        const f = document.querySelector('iframe');
+        f.style.flex = '0 0 900px';
+        f.style.width = '900px';
+    });
+    try {
+        await editor.waitForFunction(() => innerWidth === 900, null, {timeout: 5000});
+        await editor.evaluate(() => window.ReduxStore.dispatch(
+            {type: 'scratch-gui/project-changed/SET_PROJECT_CHANGED', changed: true}));
+        const box = await editor.evaluate(() => {
+            const r = document.querySelector('[data-studio=save]').getBoundingClientRect();
+            return {left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), inner: innerWidth};
+        });
+        await page.screenshot({path: path.join(out, 'save-narrow.png')});
+        assert(box.left >= 0 && box.right <= box.inner && box.top >= 0, JSON.stringify(box));
+        return box;
+    } finally {
+        await editor.evaluate(() => window.ReduxStore.dispatch(
+            {type: 'scratch-gui/project-changed/SET_PROJECT_CHANGED', changed: false}));
+        await page.evaluate(() => {
+            const f = document.querySelector('iframe');
+            f.style.flex = '';
+            f.style.width = '';
+        });
+    }
 });
 
 await attempt('11 언어 메뉴: 한국어/영어만, localeChanged, init은 되돌려 보내지 않음', async () => {
@@ -501,12 +541,17 @@ await attempt('21 컴퓨터에 저장하기: 파일 메뉴로 sb3 다운로드, 
         await editor.click('[data-studio=file-load]');
         await (await chooser).setFiles({name: '우리 게임.sb2', mimeType: 'application/octet-stream', buffer: sample});
         await page.waitForTimeout(1500);
+        const afterOpen = await editor.evaluate(() => ({
+            button: document.querySelectorAll('[data-studio=save-button]').length,
+            status: (document.querySelector('[data-studio=save-status]') || {}).textContent
+        }));
         const fromFile = await save();
 
         assert(fromSite.name === '내 작품.sb3' && fromSite.hasScript, `from site: ${JSON.stringify(fromSite)}`);
-        assert(!changed && events.length === 0 && status === '저장됨', `site state: ${changed} ${events} ${status}`);
+        assert(!changed && events.length === 0 && status === '저장 완료', `site state: ${changed} ${events} ${status}`);
         assert(fromFile.name === '우리 게임.sb3' && fromFile.hasScript, `from file: ${JSON.stringify(fromFile)}`);
-        return {fromSite, fromFile, siteEvents: events, saveStatus: status};
+        assert(afterOpen.button === 1 && afterOpen.status === '저장이 필요해요', `after open: ${JSON.stringify(afterOpen)}`);
+        return {fromSite, fromFile, siteEvents: events, saveStatus: status, afterOpen};
     } finally {
         page.off('dialog', onDialog);
         await sendBytes('loadProject', sample);
@@ -841,7 +886,7 @@ await attempt('29 저장 응답은 그 내보내기에만 적용: 저장 중 채
     };
     const status = () => editor.evaluate(() => document.querySelector('[data-studio=save-status]').textContent);
     const state = async () => ({changed: await projectChangedState(), events: (await eventsOf('projectChanged')).length,
-        status: await status(), retry: await editor.evaluate(() => document.querySelectorAll('[data-studio=save-retry]').length)});
+        status: await status(), saveButton: await editor.evaluate(() => document.querySelectorAll('[data-studio=save-button]').length)});
     const gradeSave = () => page.evaluate(() => window.host.request('grade', {checks: []})
         .then(r => ({result: r.result, exportId: r.exportId})));
     return withFileDialogs(async pick => {
@@ -957,26 +1002,26 @@ await attempt('29 저장 응답은 그 내보내기에만 적용: 저장 중 채
 
         assert(graded.result === 'pass' && graded.exportId > a, `graded: ${JSON.stringify(graded)}`);
         assert(afterA.changed === true && afterA.events === 1, `after A saved: ${JSON.stringify(afterA)}`);
-        assert(afterGraded.changed === false && afterGraded.status === '저장됨', `after graded saved: ${JSON.stringify(afterGraded)}`);
-        assert(lateOlder.changed === false && lateOlder.events === 0 && lateOlder.status === '저장됨',
+        assert(afterGraded.changed === false && afterGraded.status === '저장 완료', `after graded saved: ${JSON.stringify(afterGraded)}`);
+        assert(lateOlder.changed === false && lateOlder.events === 0 && lateOlder.status === '저장 완료',
             `late older saved: ${JSON.stringify(lateOlder)}`);
-        assert(earlyOlder.changed === true && earlyOlder.events === 0 && earlyOlder.status === '저장 중',
+        assert(earlyOlder.changed === true && earlyOlder.events === 0 && earlyOlder.status === '저장 중…',
             `early older saved: ${JSON.stringify(earlyOlder)}`);
-        assert(newerSaved.changed === false && newerSaved.status === '저장됨', `newer saved: ${JSON.stringify(newerSaved)}`);
-        assert(s2 > s1 && lateFailure.changed === false && lateFailure.status === '저장됨' && lateFailure.retry === 0,
+        assert(newerSaved.changed === false && newerSaved.status === '저장 완료', `newer saved: ${JSON.stringify(newerSaved)}`);
+        assert(s2 > s1 && lateFailure.changed === false && lateFailure.status === '저장 완료' && lateFailure.saveButton === 0,
             `late failure, same project: ${JSON.stringify(lateFailure)}`);
-        assert(earlyFailure.changed === true && earlyFailure.status === '저장 중' && earlyFailure.retry === 0,
+        assert(earlyFailure.changed === true && earlyFailure.status === '저장 중…' && earlyFailure.saveButton === 0,
             `early failure, same project: ${JSON.stringify(earlyFailure)}`);
-        assert(sameSaved.changed === false && sameSaved.status === '저장됨', `same project saved: ${JSON.stringify(sameSaved)}`);
-        assert(/^invalid_payload/.test(neverReturned) && afterRefused.changed === true && afterRefused.status === '저장 중',
+        assert(sameSaved.changed === false && sameSaved.status === '저장 완료', `same project saved: ${JSON.stringify(sameSaved)}`);
+        assert(/^invalid_payload/.test(neverReturned) && afterRefused.changed === true && afterRefused.status === '저장 중…',
             `never returned: ${neverReturned} ${JSON.stringify(afterRefused)}`);
-        assert(afterG.changed === false && afterG.status === '저장됨', `saved after a refused exportId: ${JSON.stringify(afterG)}`);
+        assert(afterG.changed === false && afterG.status === '저장 완료', `saved after a refused exportId: ${JSON.stringify(afterG)}`);
         // slowGraded === h + 1 shows the id was already taken while held, so only the unsent check refused it.
         assert(/^invalid_payload/.test(whileGrading) && afterWhileGrading.changed === true && !afterWhileGrading.gradeDone,
             `while grading: ${JSON.stringify({whileGrading, afterWhileGrading})}`);
         assert(newer === h + 2 && hostKept.exportId === newer && hostKept.keptNewer,
             `host kept after a late grade reply: ${JSON.stringify({h, newer, hostKept})}`);
-        assert(slowGraded === h + 1 && afterSlowGraded.changed === false && afterSlowGraded.status === '저장됨',
+        assert(slowGraded === h + 1 && afterSlowGraded.changed === false && afterSlowGraded.status === '저장 완료',
             `after slow grade: ${JSON.stringify({h, slowGraded, afterSlowGraded})}`);
         return {exportIds: {a, graded: graded.exportId, b1, b2, c1, c2, s1, s2, t1, t2, g, h, slowGraded}, afterA,
             afterGraded, lateOlder, earlyOlder, newerSaved, lateFailure, earlyFailure, sameSaved, neverReturned,

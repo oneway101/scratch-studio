@@ -216,12 +216,19 @@ await attempt('09 setMode: 편집 / 실행 전용 / 블록 보기 전환, 작품
     return {edit, player, view, scriptsKept: kept};
 });
 
-await attempt('10 저장 버튼: saveRequested / setSaveStatus, edit 모드에서만', async () => {
+await attempt('10 저장 표시: 저장됨과 저장하기 중 하나만, saveRequested / setSaveStatus, edit 모드에서만', async () => {
     const read = () => editor.evaluate(() => ({
-        text: document.querySelector('[data-studio=save-status]').textContent,
-        disabled: document.querySelector('[data-studio=save-button]').disabled,
+        status: (document.querySelector('[data-studio=save-status]') || {}).textContent || null,
+        button: document.querySelectorAll('[data-studio=save-button]').length,
         retry: document.querySelectorAll('[data-studio=save-retry]').length
     }));
+    const setChanged = changed => editor.evaluate(c => window.ReduxStore.dispatch(
+        {type: 'scratch-gui/project-changed/SET_PROJECT_CHANGED', changed: c}), changed);
+    await request('setSaveStatus', {status: 'saved'});
+    await setChanged(false);
+    const clean = await read();
+    await setChanged(true);
+    const changed = await read();
     await clearEvents();
     await editor.click('[data-studio=save-button]');
     await page.waitForFunction(() => window.host.events.some(e => e.type === 'saveRequested'), null, {timeout: 5000});
@@ -232,15 +239,50 @@ await attempt('10 저장 버튼: saveRequested / setSaveStatus, edit 모드에�
     await clearEvents();
     await editor.click('[data-studio=save-retry]');
     await page.waitForFunction(() => window.host.events.some(e => e.type === 'saveRequested'), null, {timeout: 5000});
+    // The site saved what it exported: the changed state clears and "Saved" comes back.
+    await page.evaluate(() => window.host.request('exportProject'));
     await request('setSaveStatus', {status: 'saved'});
     const saved = await read();
     await page.screenshot({path: path.join(out, 'mode-edit.png')});
     await request('setMode', {mode: 'view'});
     const inView = await requestError('setSaveStatus', {status: 'saving'});
     await request('setMode', {mode: 'edit'});
-    assert(saving.disabled && failed.retry === 1 && saved.retry === 0 && !saved.disabled, 'save ui state wrong');
+    const only = (r, status, button, retry) => r.status === status && r.button === button && r.retry === retry;
+    assert(only(clean, '저장됨', 0, 0), `clean: ${JSON.stringify(clean)}`);
+    assert(only(changed, null, 1, 0), `changed: ${JSON.stringify(changed)}`);
+    assert(only(saving, '저장 중', 0, 0), `saving: ${JSON.stringify(saving)}`);
+    assert(only(failed, '저장 실패', 0, 1), `failed: ${JSON.stringify(failed)}`);
+    assert(only(saved, '저장됨', 0, 0), `saved: ${JSON.stringify(saved)}`);
     assert(/^wrong_mode/.test(inView), inView);
-    return {saving, failed, saved, setSaveStatusInView: inView};
+    return {clean, changed, saving, failed, saved, setSaveStatusInView: inView};
+});
+
+await attempt('10b 좁은 iframe(900px)에서도 저장 표시가 화면 안에 보임', async () => {
+    await page.evaluate(() => {
+        const f = document.querySelector('iframe');
+        f.style.flex = '0 0 900px';
+        f.style.width = '900px';
+    });
+    try {
+        await editor.waitForFunction(() => innerWidth === 900, null, {timeout: 5000});
+        await editor.evaluate(() => window.ReduxStore.dispatch(
+            {type: 'scratch-gui/project-changed/SET_PROJECT_CHANGED', changed: true}));
+        const box = await editor.evaluate(() => {
+            const r = document.querySelector('[data-studio=save-button]').getBoundingClientRect();
+            return {left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), inner: innerWidth};
+        });
+        await page.screenshot({path: path.join(out, 'save-narrow.png')});
+        assert(box.left >= 0 && box.right <= box.inner && box.top >= 0, JSON.stringify(box));
+        return box;
+    } finally {
+        await editor.evaluate(() => window.ReduxStore.dispatch(
+            {type: 'scratch-gui/project-changed/SET_PROJECT_CHANGED', changed: false}));
+        await page.evaluate(() => {
+            const f = document.querySelector('iframe');
+            f.style.flex = '';
+            f.style.width = '';
+        });
+    }
 });
 
 await attempt('11 언어 메뉴: 한국어/영어만, localeChanged, init은 되돌려 보내지 않음', async () => {
@@ -489,12 +531,17 @@ await attempt('21 컴퓨터에 저장하기: 파일 메뉴로 sb3 다운로드, 
         await editor.click('[data-studio=file-load]');
         await (await chooser).setFiles({name: '우리 게임.sb2', mimeType: 'application/octet-stream', buffer: sample});
         await page.waitForTimeout(1500);
+        const afterOpen = await editor.evaluate(() => ({
+            button: document.querySelectorAll('[data-studio=save-button]').length,
+            status: document.querySelectorAll('[data-studio=save-status]').length
+        }));
         const fromFile = await save();
 
         assert(fromSite.name === '내 작품.sb3' && fromSite.hasScript, `from site: ${JSON.stringify(fromSite)}`);
         assert(!changed && events.length === 0 && status === '저장됨', `site state: ${changed} ${events} ${status}`);
         assert(fromFile.name === '우리 게임.sb3' && fromFile.hasScript, `from file: ${JSON.stringify(fromFile)}`);
-        return {fromSite, fromFile, siteEvents: events, saveStatus: status};
+        assert(afterOpen.button === 1 && afterOpen.status === 0, `after open: ${JSON.stringify(afterOpen)}`);
+        return {fromSite, fromFile, siteEvents: events, saveStatus: status, afterOpen};
     } finally {
         page.off('dialog', onDialog);
         await sendBytes('loadProject', sample);
